@@ -1,0 +1,176 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  USER
+  ADMIN
+  MODERATOR
+}
+
+enum Permission {
+  READ
+  WRITE
+  DELETE
+  MANAGE_USERS
+  MANAGE_ROLES
+}
+
+enum Theme {
+  LIGHT
+  DARK
+}
+
+model User {
+  id        String  @id @default(cuid())
+  username  String  @unique @db.VarChar(30)
+  email     String  @unique @db.VarChar(255)
+  password  String  @db.VarChar(255)
+  firstName String  @map("first_name") @db.VarChar(50)
+  lastName  String  @map("last_name") @db.VarChar(50)
+  avatar    String? @db.VarChar(500)
+
+  // Account Status
+  isActive                 Boolean   @default(true) @map("is_active")
+  isEmailVerified          Boolean   @default(false) @map("is_email_verified")
+  emailVerificationToken   String?   @map("email_verification_token") @db.VarChar(255)
+  emailVerificationExpires DateTime? @map("email_verification_expires")
+
+  // Security Features
+  loginAttempts        Int       @default(0) @map("login_attempts")
+  lockUntil            DateTime? @map("lock_until")
+  passwordResetToken   String?   @map("password_reset_token") @db.VarChar(255)
+  passwordResetExpires DateTime? @map("password_reset_expires")
+  lastLogin            DateTime? @map("last_login")
+
+  // Role-based Access Control
+  role        UserRole     @default(USER)
+  permissions Permission[]
+
+  // Refresh Tokens
+  refreshTokens RefreshToken[]
+
+  // Preferences
+  preferredTheme     Theme   @default(LIGHT) @map("preferred_theme")
+  preferredLanguage  String  @default("en") @map("preferred_language") @db.VarChar(10)
+  emailNotifications Boolean @default(true) @map("email_notifications")
+  pushNotifications  Boolean @default(true) @map("push_notifications")
+
+  // Audit fields
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  posts    Post[]
+  AuditLog AuditLog[]
+
+  @@index([email])
+  @@index([username])
+  @@index([emailVerificationToken])
+  @@index([passwordResetToken])
+  @@map("users")
+}
+
+model RefreshToken {
+  id        String   @id @default(cuid())
+  token     String   @unique @db.VarChar(500)
+  userId    String   @map("user_id")
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  expiresAt DateTime @map("expires_at")
+
+  @@index([token])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+model Post {
+  id        String   @id @default(cuid())
+  title     String   @db.VarChar(255)
+  content   String   @db.Text
+  published Boolean  @default(false)
+  authorId  String   @map("author_id")
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@index([authorId])
+  @@index([published])
+  @@map("posts")
+}
+
+model AuditLog {
+  id        String  @id @default(cuid())
+  userId    String? @map("user_id")
+  user      User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sessionId String? @map("session_id")
+
+  // Action details
+  action    AuditAction
+  tableName String      @map("table_name")
+  recordId  String      @map("record_id")
+
+  // Data changes
+  oldValues     Json?    @map("old_values")
+  newValues     Json?    @map("new_values")
+  changedFields String[] @map("changed_fields")
+
+  // Related data changes
+  relatedChanges AuditRelatedChange[]
+
+  // Metadata
+  ipAddress String? @map("ip_address")
+  userAgent String? @map("user_agent")
+  requestId String? @map("request_id")
+
+  // Timestamps
+  timestamp DateTime @default(now())
+
+  @@index([userId])
+  @@index([tableName])
+  @@index([recordId])
+  @@index([timestamp])
+  @@index([action])
+  @@map("audit_logs")
+}
+
+model AuditRelatedChange {
+  id         String   @id @default(cuid())
+  auditLogId String   @map("audit_log_id")
+  auditLog   AuditLog @relation(fields: [auditLogId], references: [id], onDelete: Cascade)
+
+  relationName    String             @map("relation_name")
+  relatedTable    String             @map("related_table")
+  relatedRecordId String             @map("related_record_id")
+  changeType      RelationChangeType @map("change_type")
+  oldValues       Json?
+  newValues       Json?
+
+  @@index([auditLogId])
+  @@index([relatedTable, relatedRecordId])
+  @@map("audit_related_changes")
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+  SOFT_DELETE
+  RESTORE
+}
+
+enum RelationChangeType {
+  CONNECTED
+  DISCONNECTED
+  UPDATED
+  CREATED
+  DELETED
+}
